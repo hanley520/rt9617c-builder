@@ -56,6 +56,7 @@ Actions → **Build RTL9617C Firmware** → Run workflow → 填 tag（如 `v0.1
 - `CONFIG_CCACHE` 被 defconfig 静默丢弃 → 必须同时开 `CONFIG_DEVEL=y`
 - ccache 缓存 key 用 fork 源码 sha（不是 builder 的 `github.sha`）→ builder 改文档不会让缓存失效，源码更新才会滚动新 key
 - 打包找不到目录 → 从 `bin/targets/rtl9617c/generic/` 取文件，不按设备名找子目录
+- 上游 fork **没有 `configs/` 目录** → overlay 前先 `mkdir -p openwrt/configs`，否则 `cp` 报 `Not a directory`
 - 空仓库 checkout 不到源码 → 第一步显式 `git clone` fork
 
 ## 相关文档

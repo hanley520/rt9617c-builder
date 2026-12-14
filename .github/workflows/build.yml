@@ -77,6 +77,8 @@ jobs:
       # ===== 关键改造 2：定制件单向覆盖（不改 fork 任何文件）=====
       - name: Apply local overlays
         run: |
+          # 上游 fork 没有 configs/ 目录，先建再拷（否则 cp 报 Not a directory）
+          mkdir -p openwrt/configs
           cp "configs/${{ matrix.target }}.config" openwrt/configs/
           cp feeds.conf.default openwrt/feeds.conf.default
           echo "--- feeds rtl9617c line (should be pinned sha) ---"
