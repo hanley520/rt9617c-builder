@@ -68,6 +68,16 @@ jobs:
             qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
             uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
 
+      # rtl9617c-pon-control（PT1570 DEVICE_PACKAGES 必选）用 Rust 编 OMCI 静态库，
+      # 缺 cargo 会直接 failed to build；openwrt-fttr 也依赖 Rust（当前 config 未选，装上备用）
+      - name: Install Rust toolchain
+        run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs \
+            | sh -s -- -y --profile minimal --default-toolchain stable --target aarch64-unknown-linux-musl
+          . "$HOME/.cargo/env"
+          rustc -V && cargo -V
+          rustup target list --installed
+
       # ===== 关键改造 1：源码现拉，不入库 =====
       - name: Clone source from own fork
         run: |
@@ -134,6 +144,16 @@ jobs:
       - name: Build ${{ matrix.target }}
         working-directory: openwrt
         run: make -j"$(nproc)"
+
+      # 编译失败时把 OpenWrt 的逐包日志留下来，不用再等一轮 1h 构建才看到根因
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-logs-${{ matrix.target }}
+          path: openwrt/logs/
+          if-no-files-found: ignore
+          retention-days: 7
 
       - name: Pack ${{ matrix.target }}
         run: |

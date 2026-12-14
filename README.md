@@ -8,7 +8,7 @@
 
 | 路径 | 作用 |
 |---|---|
-| `.github/workflows/build.yml` | 构建 workflow。① clone 源码到 `openwrt/`；② 覆盖 config/feeds；③ apt 403 删微软源；④ **产物平铺**（不套 tar.zst）；⑤ **ccache 缓存**（key 绑 fork 源码 sha） |
+| `.github/workflows/build.yml` | 构建 workflow。① clone 源码到 `openwrt/`；② 覆盖 config/feeds；③ apt 403 删微软源；④ **产物平铺**（不套 tar.zst）；⑤ **ccache 缓存**（key 绑 fork 源码 sha）；⑥ Rust 工具链（pon-control 必需）+ 失败时上传逐包日志 |
 | `configs/pt1570_h10_cu.config` | 单板 defconfig（`rtl9617c/generic`，设备 `youhua_pt1570_h10_cu_2p5g`）；含 `DEVEL=y`+`CCACHE=y` |
 | `feeds.conf.default` | feed 配置；前 5 条沿用上游固定 sha，`rtl9617c`/`rtl9617c_toys` 均锁到 2026-12-14 HEAD，避免 submodule 随 main 漂移 |
 
@@ -57,6 +57,8 @@ Actions → **Build RTL9617C Firmware** → Run workflow → 填 tag（如 `v0.1
 - ccache 缓存 key 用 fork 源码 sha（不是 builder 的 `github.sha`）→ builder 改文档不会让缓存失效，源码更新才会滚动新 key
 - 打包找不到目录 → 从 `bin/targets/rtl9617c/generic/` 取文件，不按设备名找子目录
 - 上游 fork **没有 `configs/` 目录** → overlay 前先 `mkdir -p openwrt/configs`，否则 `cp` 报 `Not a directory`
+- `rtl9617c-pon-control`（PT1570 必选包）用 Rust 编 OMCI 静态库 → workflow 装 rustup + `aarch64-unknown-linux-musl` target；缺 cargo 时 `failed to build`（无详细报错，须看 `logs/`）
+- 编译失败时 workflow 会上传 `openwrt/logs/` artifact，直接看逐包日志，不必再跑一轮
 - 空仓库 checkout 不到源码 → 第一步显式 `git clone` fork
 
 ## 相关文档
