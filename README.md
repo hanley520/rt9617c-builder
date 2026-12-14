@@ -61,6 +61,14 @@ Actions → **Build RTL9617C Firmware** → Run workflow → 填 tag（如 `v0.1
 - 编译失败时 workflow 会上传 `openwrt/logs/` artifact，直接看逐包日志，不必再跑一轮
 - 空仓库 checkout 不到源码 → 第一步显式 `git clone` fork
 
+## 构建验证（2026-12-14）
+
+- Run `49299314716` / tag `v0.1-ccache-test3` **成功**（约 63 分钟），Release 平铺 6 个文件：
+  sysupgrade 14.7MB、initramfs-recovery 16.8MB、`*.manifest`、`config.buildinfo`、`SOURCE.txt`、`sha256sums`。
+- `config.buildinfo` 实测含 `CONFIG_DEVEL=y` + `CONFIG_CCACHE=y`；`Post Cache ccache` 已保存
+  `rtl9617c-ccache-pt1570_h10_cu-a3da175540cd6302efa67b60ed41faab2dc16754`。
+- 本轮是首次构建（cache miss）；同一 fork 源码 sha 下次应 restore 命中。
+
 ## 相关文档
 
 - `../README.md` — PT1570 目录总说明
