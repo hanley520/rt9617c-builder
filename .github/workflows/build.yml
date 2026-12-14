@@ -1,0 +1,177 @@
+# RTL9617C / PT1570-H10-CU 云构建 workflow —— 独立 builder 仓库版
+# 仓库只放定制件（本文件 + configs/ + feeds.conf.default），不放 OpenWrt 源码。
+# 构建时从自己的 fork clone 源码到 openwrt/ 子目录，再用定制件覆盖，全程不碰 fork 的默认分支。
+# 源码 fork: hanley520/rtl9617c-immortalwrt（跟随上游即可，无需再往里塞定制件）
+# 用法：把本仓库文件传到 hanley520/rt9617c-builder，网页 Actions → Run workflow
+
+name: Build RTL9617C Firmware
+run-name: Build RTL9617C ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag
+        required: true
+        type: string
+      prerelease:
+        description: Mark as prerelease
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rtl9617c-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.target }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - pt1570_h10_cu
+
+    steps:
+      # checkout 的是本 builder 仓库（只有定制件），不是源码
+      - uses: actions/checkout@v6
+
+      - name: Free build space
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc
+          # runner 预装的微软源近期返回 403，会让 apt update 整体 exit 100；编译 OpenWrt 不需要，删掉
+          sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list \
+                     /etc/apt/sources.list.d/microsoft-prod.sources \
+                     /etc/apt/sources.list.d/azure-cli.list \
+                     /etc/apt/sources.list.d/azure-cli.sources
+          sudo apt-get clean
+
+      - name: Install build dependencies
+        env:
+          DEBIAN_FRONTEND: noninteractive
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            asciidoc autoconf automake autopoint binutils bison build-essential \
+            bzip2 ccache clang cmake cpio curl device-tree-compiler flex gawk \
+            gettext git g++-multilib gcc-multilib gperf help2man intltool \
+            libelf-dev libglib2.0-dev libgmp3-dev libltdl-dev libmpc-dev \
+            libmpfr-dev libncurses-dev libpython3-dev libreadline-dev libssl-dev \
+            libtool libyaml-dev lld llvm ninja-build p7zip-full patch pkgconf \
+            python3 python3-docutils python3-pip python3-ply python3-pyelftools \
+            qemu-utils re2c rsync scons squashfs-tools subversion swig texinfo \
+            uglifyjs unzip wget xmlto xxd zlib1g-dev zstd
+
+      # ===== 关键改造 1：源码现拉，不入库 =====
+      - name: Clone source from own fork
+        run: |
+          git clone --depth 1 https://github.com/hanley520/rtl9617c-immortalwrt.git openwrt
+          echo "SOURCE_SHA=$(git -C openwrt rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      # ===== 关键改造 2：定制件单向覆盖（不改 fork 任何文件）=====
+      - name: Apply local overlays
+        run: |
+          cp "configs/${{ matrix.target }}.config" openwrt/configs/
+          cp feeds.conf.default openwrt/feeds.conf.default
+          echo "--- feeds rtl9617c line (should be pinned sha) ---"
+          grep 'src-git rtl9617c ' openwrt/feeds.conf.default
+
+      - name: Cache downloads
+        uses: actions/cache@v4
+        with:
+          path: openwrt/dl
+          key: rtl9617c-dl-${{ matrix.target }}-${{ hashFiles('feeds.conf.default', 'configs/*.config') }}
+          restore-keys: |
+            rtl9617c-dl-${{ matrix.target }}-
+
+      - name: Install feeds
+        working-directory: openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Load repository signing key
+        working-directory: openwrt
+        env:
+          RTL9617C_APK_PRIVATE_KEY: ${{ secrets.RTL9617C_APK_PRIVATE_KEY }}
+        run: |
+          if [ -n "$RTL9617C_APK_PRIVATE_KEY" ]; then
+            umask 077
+            printf '%s\n' "$RTL9617C_APK_PRIVATE_KEY" > private-key.pem
+            openssl ec -in private-key.pem -pubout -out public-key.pem
+          fi
+
+      - name: Configure ${{ matrix.target }}
+        working-directory: openwrt
+        run: |
+          cp "configs/${{ matrix.target }}.config" .config
+          make defconfig
+
+      - name: Download sources
+        working-directory: openwrt
+        run: make download -j"$(nproc)"
+
+      - name: Build ${{ matrix.target }}
+        working-directory: openwrt
+        run: make -j"$(nproc)"
+
+      - name: Pack ${{ matrix.target }}
+        run: |
+          mkdir release
+          # 打包整个 subtarget 目录；产物在 openwrt/bin/targets/rtl9617c/generic/ 下平铺
+          tar --zstd -cf "release/rtl9617c-${{ matrix.target }}.tar.zst" \
+            -C openwrt/bin/targets/rtl9617c generic
+          echo "Built from fork source ${SOURCE_SHA}" > release/SOURCE.txt
+
+      - name: Upload ${{ matrix.target }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: rtl9617c-${{ matrix.target }}
+          path: release/*.tar.zst
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Create release
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download firmware archives
+        uses: actions/download-artifact@v4
+        with:
+          pattern: rtl9617c-*
+          path: release
+          merge-multiple: true
+
+      - name: Create checksums
+        working-directory: release
+        run: sha256sum *.tar.zst > sha256sums
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          args=(
+            "$RELEASE_TAG"
+            release/*.tar.zst
+            release/sha256sums
+            --repo "$GITHUB_REPOSITORY"
+            --target "$GITHUB_SHA"
+            --title "RTL9617C $RELEASE_TAG"
+            --generate-notes
+          )
+          if [ "$PRERELEASE" = true ]; then
+            args+=(--prerelease)
+          fi
+          gh release create "${args[@]}"
