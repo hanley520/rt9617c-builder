@@ -90,6 +90,18 @@ jobs:
           restore-keys: |
             rtl9617c-dl-${{ matrix.target }}-
 
+      # ccache 缓存编译产物：每次用 fork 的源码 sha 存一份，restore 按前缀恢复最近一份，
+      # 缓存可滚动更新（固定 key 首次保存后就再也不更新）。
+      # 源码是构建时 clone 的，所以 key 绑定 SOURCE_SHA，而不是 builder 仓库的 github.sha。
+      # 目录由 OpenWrt rules.mk 默认设为 $(TOPDIR)/.ccache；需 config 里 DEVEL+CCACHE 同时打开。
+      - name: Cache ccache
+        uses: actions/cache@v4
+        with:
+          path: openwrt/.ccache
+          key: rtl9617c-ccache-${{ matrix.target }}-${{ env.SOURCE_SHA }}
+          restore-keys: |
+            rtl9617c-ccache-${{ matrix.target }}-
+
       - name: Install feeds
         working-directory: openwrt
         run: |
@@ -123,17 +135,30 @@ jobs:
 
       - name: Pack ${{ matrix.target }}
         run: |
+          # 平铺产物（对齐 ZWRT）：只挑刷机/排障真正用得上的文件，逐个放 release/，
+          # 不再套 tar.zst，用户在 Release 页按需下载单个文件。
           mkdir release
-          # 打包整个 subtarget 目录；产物在 openwrt/bin/targets/rtl9617c/generic/ 下平铺
-          tar --zstd -cf "release/rtl9617c-${{ matrix.target }}.tar.zst" \
-            -C openwrt/bin/targets/rtl9617c generic
-          echo "Built from fork source ${SOURCE_SHA}" > release/SOURCE.txt
+          cd "openwrt/bin/targets/rtl9617c/generic"
+          rm -rf packages
+          # 发布：sysupgrade 主包、initramfs 救援包、config.buildinfo（查包/ccache）、*.manifest（查单包）
+          # 跳过：rootfs.cpio.gz、profiles.json / version.buildinfo / feeds.buildinfo（构建元信息）、
+          #       sha256sums（由 release job 生成总表）
+          for f in *; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              *rootfs.cpio.gz|profiles.json|version.buildinfo|feeds.buildinfo|sha256sums) continue ;;
+            esac
+            cp "$f" "$GITHUB_WORKSPACE/release/${{ matrix.target }}-$f"
+          done
+          echo "Built from fork source ${SOURCE_SHA}" > "$GITHUB_WORKSPACE/release/SOURCE.txt"
+          echo "=== release 内容 ==="
+          ls -lh "$GITHUB_WORKSPACE/release/"
 
       - name: Upload ${{ matrix.target }}
         uses: actions/upload-artifact@v4
         with:
           name: rtl9617c-${{ matrix.target }}
-          path: release/*.tar.zst
+          path: release/*
           if-no-files-found: error
           retention-days: 7
 
@@ -145,7 +170,7 @@ jobs:
       contents: write
 
     steps:
-      - name: Download firmware archives
+      - name: Download firmware files
         uses: actions/download-artifact@v4
         with:
           pattern: rtl9617c-*
@@ -154,7 +179,10 @@ jobs:
 
       - name: Create checksums
         working-directory: release
-        run: sha256sum *.tar.zst > sha256sums
+        # 对全部平铺文件生成校验和（sha256sums 自身不重复计入）
+        run: |
+          ls -1 | grep -v '^sha256sums$' | sort | xargs sha256sum > sha256sums.new
+          mv sha256sums.new sha256sums
 
       - name: Create GitHub release
         env:
@@ -162,10 +190,14 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
+          # 平铺上传：release/ 下每个文件独立挂到 Release 页，按需下载
+          files=()
+          for f in release/*; do
+            [ -f "$f" ] && files+=("$f")
+          done
           args=(
             "$RELEASE_TAG"
-            release/*.tar.zst
-            release/sha256sums
+            "${files[@]}"
             --repo "$GITHUB_REPOSITORY"
             --target "$GITHUB_SHA"
             --title "RTL9617C $RELEASE_TAG"

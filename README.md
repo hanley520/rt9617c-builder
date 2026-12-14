@@ -8,9 +8,19 @@
 
 | 路径 | 作用 |
 |---|---|
-| `.github/workflows/build.yml` | 构建 workflow。已含三处关键改造：① clone 源码到 `openwrt/`；② 覆盖 config/feeds；③ apt 403 删微软源 + 打包路径 `bin/targets/rtl9617c generic` |
-| `configs/pt1570_h10_cu.config` | 单板 defconfig（`rtl9617c/generic`，设备 `youhua_pt1570_h10_cu_2p5g`） |
-| `feeds.conf.default` | feed 配置；`rtl9617c` 锁在 `^1633aeb8…` 修 submodule 构建失败，含上游新增的 `rtl9617c_toys` |
+| `.github/workflows/build.yml` | 构建 workflow。① clone 源码到 `openwrt/`；② 覆盖 config/feeds；③ apt 403 删微软源；④ **产物平铺**（不套 tar.zst）；⑤ **ccache 缓存**（key 绑 fork 源码 sha） |
+| `configs/pt1570_h10_cu.config` | 单板 defconfig（`rtl9617c/generic`，设备 `youhua_pt1570_h10_cu_2p5g`）；含 `DEVEL=y`+`CCACHE=y` |
+| `feeds.conf.default` | feed 配置；前 5 条沿用上游固定 sha，`rtl9617c`/`rtl9617c_toys` 均锁到 2026-12-14 HEAD，避免 submodule 随 main 漂移 |
+
+## feed 锁定依据（2026-12-14 对比）
+
+- 上游 `crysister/rtl9617c-immortalwrt@master` 与自己的 fork `hanley520/rtl9617c-immortalwrt@master`
+  的 `feeds.conf.default` **逐行一致**；两条 rtl9617c feed 都是 `;main` 滚动（上游注释也写明发布时改锁 sha）。
+- 前 5 条（packages / luci / routing / telephony / video）上游本来就是固定 sha，**保持不动**。
+- 本仓库把 `rtl9617c` 从旧锁 `1633aeb8`（12-11）升到 `d2470347`（12-14 HEAD，
+  含 PON/LED、FTTR、IPTV-v2、QoS-v2、Multi-WAN 等更新），`rtl9617c_toys` 从 `;main` 锁到
+  `7561dee9`（12-14 HEAD）。已实测 `d2470347` 的 12 个 submodule 全部可拉取。
+- 回滚：把两行换回 `^1633aeb8b1a305bf4522eaf9f61f14612ec92061` / `;main` 即可。
 
 ## 首次配置（一次性）
 
@@ -23,8 +33,15 @@
 ## 触发构建
 
 Actions → **Build RTL9617C Firmware** → Run workflow → 填 tag（如 `v0.1`）→ 运行。
-构建产物在本次 run 的 Artifacts 和对应 GitHub Release（`rtl9617c-pt1570_h10_cu.tar.zst` + `sha256sums`）。
-`SOURCE.txt` 记录了源码来自 fork 的哪个 commit，方便复现。
+产物**平铺**发布到本次 Release，每个文件独立可下载：
+
+- `pt1570_h10_cu-immortalwrt-rtl9617c-generic-youhua_pt1570_h10_cu_2p5g-squashfs-sysupgrade.itb` — 刷机主包
+- `pt1570_h10_cu-immortalwrt-rtl9617c-generic-youhua_pt1570_h10_cu_2p5g-initramfs-recovery.itb` — 救援包
+- `*-config.buildinfo` — 验证包/ccache 是否编入
+- `*-*.manifest` — 查单个包在不在固件里
+- `SOURCE.txt` — 源码来自 fork 的哪个 commit；`sha256sums` — 全量校验和
+
+不发布 `packages/`、`rootfs.cpio.gz`、`profiles.json` 等构建元信息。
 
 ## 与 fork 的关系（重要）
 
@@ -35,8 +52,10 @@ Actions → **Build RTL9617C Firmware** → Run workflow → 填 tag（如 `v0.1
 ## 已知坑（workflow 里已处理）
 
 - 微软 apt 源 403 → `Free build space` 步删 4 个 `.list/.sources`
-- `feeds update` submodule 失败 → feeds 锁 sha
-- 打包找不到目录 → 打整个 `generic` subtarget 目录，不按设备名找子目录
+- `feeds update` submodule 失败 → 两条 rtl9617c feed 都锁 sha（上游是 `;main`）；升 sha 前先验证 12 个 submodule 可拉
+- `CONFIG_CCACHE` 被 defconfig 静默丢弃 → 必须同时开 `CONFIG_DEVEL=y`
+- ccache 缓存 key 用 fork 源码 sha（不是 builder 的 `github.sha`）→ builder 改文档不会让缓存失效，源码更新才会滚动新 key
+- 打包找不到目录 → 从 `bin/targets/rtl9617c/generic/` 取文件，不按设备名找子目录
 - 空仓库 checkout 不到源码 → 第一步显式 `git clone` fork
 
 ## 相关文档
