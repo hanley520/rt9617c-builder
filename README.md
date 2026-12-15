@@ -9,7 +9,7 @@
 | 路径 | 作用 |
 |---|---|
 | `.github/workflows/build.yml` | 构建 workflow。① clone 源码到 `openwrt/`；② 覆盖 config/feeds；③ apt 403 删微软源；④ **产物平铺**（不套 tar.zst）；⑤ **ccache 缓存**（key 绑 fork 源码 sha）；⑥ Rust 工具链（pon-control 必需）+ 失败时上传逐包日志 |
-| `configs/pt1570_h10_cu.config` | 单板 defconfig（`rtl9617c/generic`，设备 `youhua_pt1570_h10_cu_2p5g`）；含 `DEVEL=y`+`CCACHE=y` |
+| `configs/pt1570_h10_cu.config` | 单板 defconfig（`rtl9617c/generic`，设备 `youhua_pt1570_h10_cu_2p5g`）；含 `DEVEL=y`+`CCACHE=y`；2026-12-15 起显式勾选 LuCI、中文语言包、RTL9617C 专属 app、iptv-v2 与 sftp，避免刷完没有 Web 界面 |
 | `feeds.conf.default` | feed 配置；前 5 条沿用上游固定 sha，`rtl9617c`/`rtl9617c_toys` 均锁到 2026-12-14 HEAD，避免 submodule 随 main 漂移 |
 
 ## feed 锁定依据（2026-12-14 对比）
