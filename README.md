@@ -1,16 +1,17 @@
 # RTL9617C builder（PT1570-H10-CU 固件构建）
 
 独立构建仓库：**只放定制件，不放 OpenWrt 源码**。源码在 Actions 里从自己的 fork
-`hanley520/rtl9617c-immortalwrt` 现拉到 `openwrt/` 子目录，再用本仓库的文件单向覆盖。
+`hanley520/rtl9617c-immortalwrt` 按 `SOURCE` 固定 SHA 拉到 `openwrt/` 子目录，再用本仓库的文件单向覆盖。
 这样上游随便更新、fork 随便 Sync，**本仓库永不产生同步冲突**。
 
 ## 文件清单
 
 | 路径 | 作用 |
 |---|---|
-| `.github/workflows/build.yml` | 构建 workflow。① clone 源码到 `openwrt/`；② 覆盖 config/feeds；③ apt 403 删微软源；④ **产物平铺**（不套 tar.zst）；⑤ **ccache 缓存**（key 绑 fork 源码 sha）；⑥ Rust 工具链（pon-control 必需）+ 失败时上传逐包日志 |
+| `.github/workflows/build.yml` | 构建 workflow。① clone 源码并 checkout `SOURCE` 固定 SHA 到 `openwrt/`；② 覆盖 config/feeds；③ apt 403 删微软源；④ **产物平铺**（不套 tar.zst）；⑤ **ccache 缓存**（restore 绑 fork 源码 sha，key 末尾 `run_id`）；⑥ Rust 工具链（pon-control 必需）+ 失败时上传逐包日志 |
 | `configs/pt1570_h10_cu.config` | 单板 defconfig（`rtl9617c/generic`，设备 `youhua_pt1570_h10_cu_2p5g`）；含 `DEVEL=y`+`CCACHE=y`；2026-12-15 起显式勾选 LuCI、RTL9617C 专属 app、iptv-v2、WireGuard、sftp，并用全局 `CONFIG_LUCI_LANG_zh_Hans=y` 带出简体中文包（luci.mk 生成的 i18n 是 HIDDEN，逐个写 `CONFIG_PACKAGE_luci-i18n-*-zh-cn` 会被 defconfig 丢弃），避免刷完没有 Web 界面 |
 | `feeds.conf.default` | feed 配置；前 5 条沿用上游固定 sha，`rtl9617c`/`rtl9617c_toys` 均锁到 2026-12-14 HEAD，避免 submodule 随 main 漂移 |
+| `SOURCE` | 源码 SHA（默认 `3dad6d411f083f4634fec5bd964a895b12406e16`，当前 fork HEAD）；可用 workflow 输入 `source_sha` 临时覆盖，Release `SOURCE.txt` 记录同一 SHA |
 
 ## feed 锁定依据（2026-12-14 对比）
 
@@ -54,7 +55,7 @@ Actions → **Build RTL9617C Firmware** → Run workflow → 填 tag（如 `v0.1
 - 微软 apt 源 403 → `Free build space` 步删 4 个 `.list/.sources`
 - `feeds update` submodule 失败 → 两条 rtl9617c feed 都锁 sha（上游是 `;main`）；升 sha 前先验证 12 个 submodule 可拉
 - `CONFIG_CCACHE` 被 defconfig 静默丢弃 → 必须同时开 `CONFIG_DEVEL=y`
-- ccache 缓存 key 用 fork 源码 sha（不是 builder 的 `github.sha`）→ builder 改文档不会让缓存失效，源码更新才会滚动新 key
+- ccache restore 前缀用 fork 源码 sha（不是 builder 的 `github.sha`），key 末尾带 `github.run_id` → builder 改文档不会让缓存失效；同一源码 SHA 下改 config 也能把新对象增量写回
 - 打包找不到目录 → 从 `bin/targets/rtl9617c/generic/` 取文件，不按设备名找子目录
 - 上游 fork **没有 `configs/` 目录** → overlay 前先 `mkdir -p openwrt/configs`，否则 `cp` 报 `Not a directory`
 - `rtl9617c-pon-control`（PT1570 必选包）用 Rust 编 OMCI 静态库 → workflow 装 rustup + `aarch64-unknown-linux-musl` target；缺 cargo 时 `failed to build`（无详细报错，须看 `logs/`）

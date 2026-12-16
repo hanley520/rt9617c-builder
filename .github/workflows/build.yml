@@ -19,6 +19,10 @@ on:
         required: true
         default: true
         type: boolean
+      source_sha:
+        description: 'Source SHA in hanley520/rtl9617c-immortalwrt (blank = read SOURCE file)'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -31,6 +35,11 @@ jobs:
   build:
     name: Build ${{ matrix.target }}
     runs-on: ubuntu-24.04
+    # ccache：GitHub 每次重建交叉工具链，gcc 时间戳变化会让默认 mtime 校验全部失效
+    env:
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: file_macro,locale,time_macros
+      CCACHE_MAXSIZE: 4G
     timeout-minutes: 360
     strategy:
       fail-fast: false
@@ -78,11 +87,32 @@ jobs:
           rustc -V && cargo -V
           rustup target list --installed
 
-      # ===== 关键改造 1：源码现拉，不入库 =====
-      - name: Clone source from own fork
+      # 源码 SHA 只从两处取：workflow 输入优先，否则读仓库里的 SOURCE。
+      - name: Resolve source SHA
+        env:
+          INPUT_SHA: ${{ inputs.source_sha }}
         run: |
-          git clone --depth 1 https://github.com/hanley520/rtl9617c-immortalwrt.git openwrt
-          echo "SOURCE_SHA=$(git -C openwrt rev-parse HEAD)" >> "$GITHUB_ENV"
+          sha=$(printf '%s' "$INPUT_SHA" | tr -d '[:space:]')
+          if [ -z "$sha" ]; then
+            sha=$(tr -d '[:space:]' < SOURCE)
+          fi
+          if ! printf '%s' "$sha" | grep -Eq '^[0-9a-fA-F]{40}$'; then
+            echo "Invalid source SHA: '$sha' (expected 40 hex chars)" >&2
+            exit 1
+          fi
+          sha=$(printf '%s' "$sha" | tr 'A-F' 'a-f')
+          echo "SOURCE_SHA=$sha" >> "$GITHUB_ENV"
+          echo "Building from hanley520/rtl9617c-immortalwrt@$sha"
+
+      # 源码固定到 SOURCE_SHA，Release 可按 SHA 复现（不再跟 fork HEAD 滚动）
+      - name: Clone source at pinned SHA
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/hanley520/rtl9617c-immortalwrt.git openwrt
+          git -C openwrt checkout "$SOURCE_SHA" || {
+            git -C openwrt fetch origin "$SOURCE_SHA"
+            git -C openwrt checkout "$SOURCE_SHA"
+          }
+          echo "HEAD=$(git -C openwrt rev-parse HEAD)"
 
       # ===== 关键改造 2：定制件单向覆盖（不改 fork 任何文件）=====
       - name: Apply local overlays
@@ -102,16 +132,16 @@ jobs:
           restore-keys: |
             rtl9617c-dl-${{ matrix.target }}-
 
-      # ccache 缓存编译产物：每次用 fork 的源码 sha 存一份，restore 按前缀恢复最近一份，
-      # 缓存可滚动更新（固定 key 首次保存后就再也不更新）。
-      # 源码是构建时 clone 的，所以 key 绑定 SOURCE_SHA，而不是 builder 仓库的 github.sha。
+      # ccache restore 前缀绑 fork 源码 sha，不是 builder 的 github.sha；
+      # key 末尾带 run_id：命中缓存后仍能把新对象增量写回（GitHub 缓存同 key 不可覆盖）。
       # 目录由 OpenWrt rules.mk 默认设为 $(TOPDIR)/.ccache；需 config 里 DEVEL+CCACHE 同时打开。
       - name: Cache ccache
         uses: actions/cache@v4
         with:
           path: openwrt/.ccache
-          key: rtl9617c-ccache-${{ matrix.target }}-${{ env.SOURCE_SHA }}
+          key: rtl9617c-ccache-${{ matrix.target }}-${{ env.SOURCE_SHA }}-${{ github.run_id }}
           restore-keys: |
+            rtl9617c-ccache-${{ matrix.target }}-${{ env.SOURCE_SHA }}-
             rtl9617c-ccache-${{ matrix.target }}-
 
       - name: Install feeds
@@ -139,11 +169,18 @@ jobs:
 
       - name: Download sources
         working-directory: openwrt
-        run: make download -j"$(nproc)"
+        run: |
+          make download -j"$(nproc)"
+          # 残缺/空文件不能进缓存，否则下次构建在解压阶段失败
+          find dl -size -1024c -exec rm -f {} \;
 
       - name: Build ${{ matrix.target }}
         working-directory: openwrt
-        run: make -j"$(nproc)"
+        run: |
+          CCACHE_DIR="$PWD/.ccache" ccache -z || true
+          make -j"$(nproc)" || make -j1 V=s
+          echo "===== ccache 命中率统计 ====="
+          CCACHE_DIR="$PWD/.ccache" ccache -s || true
 
       # 编译失败时把 OpenWrt 的逐包日志留下来，不用再等一轮 1h 构建才看到根因
       - name: Upload build logs on failure
@@ -217,13 +254,15 @@ jobs:
           for f in release/*; do
             [ -f "$f" ] && files+=("$f")
           done
+          SOURCE_LINE=$(sed -n 's/^Built from fork source //p' release/SOURCE.txt | head -1)
+          NOTES=$(printf 'Source: `hanley520/rtl9617c-immortalwrt@%s`\nConfig: `configs/pt1570_h10_cu.config`\n' "$SOURCE_LINE")
           args=(
             "$RELEASE_TAG"
             "${files[@]}"
             --repo "$GITHUB_REPOSITORY"
             --target "$GITHUB_SHA"
             --title "RTL9617C $RELEASE_TAG"
-            --generate-notes
+            --notes "$NOTES"
           )
           if [ "$PRERELEASE" = true ]; then
             args+=(--prerelease)
