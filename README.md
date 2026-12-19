@@ -27,7 +27,7 @@
 
 1. 本仓库 **Settings → Secrets and variables → Actions → New repository secret**：
    - 名字 `RTL9617C_APK_PRIVATE_KEY`
-   - 值 = 本地 `rtl9617c-云构建/private-key.pem` 的**全文**（含 `-----BEGIN...END-----`）
+   - 值 = 本地 `../RTL9617C-PT1570/rtl9617c-云构建/private-key.pem` 的**全文**（含 `-----BEGIN...END-----`）
    - ⚠️ 私钥绝不入库，只走 Secret
 2. 确认 `.github/workflows/build.yml` 里 clone 的源码地址是自己的 fork（当前 `hanley520/rtl9617c-immortalwrt`）。
 
@@ -48,7 +48,7 @@ Actions → **Build RTL9617C Firmware** → Run workflow → 填 tag（如 `v0.1
 
 - **源码 fork** `hanley520/rtl9617c-immortalwrt`：保持跟随上游即可（网页 Sync fork，冲突就命令行 merge），
   **不要再往里塞 build.yml / config / 锁 sha 的 feeds**——那些已经搬到本仓库。
-- **本仓库** `hanley520/rt9617c-builder`：只改这里的文件，每次构建覆盖到现拉的源码副本上。
+- **本仓库** `hanley520/rtl9617c-builder`：只改这里的文件，每次构建覆盖到现拉的源码副本上。
 
 ## 已知坑（workflow 里已处理）
 
@@ -72,6 +72,6 @@ Actions → **Build RTL9617C Firmware** → Run workflow → 填 tag（如 `v0.1
 
 ## 相关文档
 
-- `../README.md` — PT1570 目录总说明
-- `../原厂备份与恢复手册.md` — 刷机前原厂数据留档
-- `../../RTL9617C-Actions构建方案调研.md` — 云构建加速方案调研
+- `../README.md` — 目录总说明
+- `../RTL9617C-PT1570/原厂备份与恢复手册.md` — 刷机前原厂数据留档
+- `../.archive/RTL9617C-Actions构建方案调研-归档-20261219.md` — 云构建加速方案调研（归档）
