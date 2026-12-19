@@ -8,7 +8,7 @@ src-git video https://github.com/openwrt/video.git^cad79c97f6aa54949a9a5846a8fb6
 src-git rtl9617c https://github.com/crysister/rtl9617c-packages.git^d24703476e8502ea4cb0c9697f205ba365dd2852
 src-git rtl9617c_toys https://github.com/crysister/rtl9617c-toys.git^7561dee9053e766d3a2a16adc251b62b688b3e98
 # easymesh（源自 ZWRT zte-mesh r18，改名 + rtw89 HAL 后端）独立 feed，锁 sha
-src-git easymesh https://github.com/hanley520/easymesh.git^375281b611d47c99e2b24a8bd3ffc2c4067d4ea5
+src-git easymesh https://github.com/hanley520/easymesh.git^f51bfab07c0b508ab98ffc4effff043c66e6682b
 #src-git targets https://github.com/openwrt/targets.git
 #src-git oldpackages http://git.openwrt.org/packages.git
 #src-link custom /usr/src/openwrt/custom-feed
